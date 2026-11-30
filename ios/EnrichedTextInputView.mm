@@ -7,6 +7,7 @@
 #import "HashtagChipUtils.h"
 #import "HtmlParser.h"
 #import "ImageAttachment.h"
+#import "InputHeightDiagnostics.h"
 #import "KeyboardUtils.h"
 #import "LayoutManagerExtension.h"
 #import "ParagraphAttributesUtils.h"
@@ -1981,6 +1982,9 @@ Class<RCTComponentViewProtocol> EnrichedTextInputViewCls(void) {
 
     // Re-position attachment image views after the forced full re-layout
     [self layoutAttachments];
+
+    // OpenStory, temporary: report a frame shorter than the text to Sentry.
+    [InputHeightDiagnostics scheduleCheckFor:self];
   });
 }
 
