@@ -21,8 +21,6 @@ static const CGFloat kChipHeight = 26;
 static const CGFloat kPadding = 8;
 static const CGFloat kTextGap = 4;
 static const CGFloat kChipLineHeight = 30;
-static const CGFloat kBodyLineHeightMultiplier = 1.6;
-static const CGFloat kChipBodyLineHeightMultiplier = 1.525;
 /** Measured on the sim: chip text sat 1pt under the pill's centre. */
 static const CGFloat kPillOffsetY = 1;
 static const CGFloat kChipFontScale = 14.0 / 16.0;
@@ -65,9 +63,8 @@ static UIColor *ChipTextColor(void) {
     return NO;
   }
 
-  // Only a line that holds a chip is 30pt, as on web. Body text on this line
-  // uses 1.525 leading; untagged lines keep the configured 1.6 leading. The
-  // pill itself is centered when drawn.
+  // Only a line that holds a chip is 30pt, as on web. Keep the body baseline
+  // centered in that line box, matching the detail screen.
   CGFloat chipLine = [HashtagChipUtils chipLineHeightIn:input];
   if (chipLine > lineFragmentRect->size.height) {
     lineFragmentRect->size.height = chipLine;
@@ -76,13 +73,7 @@ static UIColor *ChipTextColor(void) {
     UIFont *body = [input->config primaryFont];
     CGFloat glyphBox = body != nil ? body.ascender - body.descender : 0;
     if (glyphBox > 0) {
-      CGFloat bodyLineHeight = [input->config scaledPrimaryLineHeight];
-      CGFloat chipBodyLineHeight = bodyLineHeight *
-                                   kChipBodyLineHeightMultiplier /
-                                   kBodyLineHeightMultiplier;
-      CGFloat leadingAdjustment = (chipBodyLineHeight - bodyLineHeight) / 2;
-      *baselineOffset =
-          (chipLine - glyphBox) / 2 + body.ascender + leadingAdjustment;
+      *baselineOffset = (chipLine - glyphBox) / 2 + body.ascender;
     }
   }
 
