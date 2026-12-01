@@ -189,9 +189,25 @@ object MeasurementStore {
     // The "I" standing in for a missing defaultValue is not content — the hint shows
     // over it, so it has to be part of this first measure too.
     val isEmpty = props?.getString("defaultValue") == null || rawText.isEmpty()
-    val hint = if (isEmpty) props?.getString("placeholder") else null
     val fontSize = getInitialFontSize(defaultView, props)
     val lineHeight = props?.getDouble("lineHeight")?.toFloat() ?: 0f
+    // OpenStory: as the view lays its lines out (EnrichedLineHeightSpan.centred).
+    val centred = props?.hasKey("hashtagChips") == true && props.getBoolean("hashtagChips")
+    val hint: CharSequence? =
+      (if (isEmpty) props?.getString("placeholder") else null)?.let { placeholder ->
+        if (lineHeight > 0f && centred) {
+          SpannableString(placeholder).apply {
+            setSpan(
+              EnrichedLineHeightSpan(lineHeight, allowFontScaling, centred = true),
+              0,
+              length,
+              Spannable.SPAN_INCLUSIVE_INCLUSIVE,
+            )
+          }
+        } else {
+          placeholder
+        }
+      }
 
     val fontFamily = props?.getString("fontFamily")
     val fontStyle = parseFontStyle(props?.getString("fontStyle"))
@@ -201,7 +217,7 @@ object MeasurementStore {
       if (lineHeight > 0f) {
         val spannable = SpannableString(rawText)
         spannable.setSpan(
-          EnrichedLineHeightSpan(lineHeight, allowFontScaling),
+          EnrichedLineHeightSpan(lineHeight, allowFontScaling, centred),
           0,
           spannable.length,
           Spannable.SPAN_INCLUSIVE_INCLUSIVE,

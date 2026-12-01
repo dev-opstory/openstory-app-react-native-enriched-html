@@ -255,7 +255,9 @@ class EnrichedTextInputViewManager :
     view: EnrichedTextInputView,
     value: Boolean,
   ) {
+    val changed = view.hashtagChips?.enabled != value
     view.hashtagChips?.setEnabled(value)
+    if (changed) view.onHashtagChipsEnabledChanged()
   }
 
   override fun onAfterUpdateTransaction(view: EnrichedTextInputView) {

@@ -116,6 +116,7 @@ class EnrichedTextInputView :
           htmlStyle.invalidateStyles()
         }
         applyLineSpacing()
+        applyHintLineSpacing()
         reApplyHtmlStyleForSpans(htmlStyle, htmlStyle) // force re-apply
       }
     }
@@ -149,6 +150,7 @@ class EnrichedTextInputView :
   private var fontSizeRaw: Float? = null
   var fontSize: Float? = null
   private var lineHeight: Float? = null
+  private var placeholderText: String? = null
   var submitBehavior: String? = null
   private var autoFocus = false
   private var typefaceDirty = false
@@ -558,9 +560,42 @@ class EnrichedTextInputView :
   fun setPlaceholder(placeholder: String?) {
     if (placeholder == null) return
 
-    hint = placeholder
+    placeholderText = placeholder
+    applyHintLineSpacing()
     // The hint is part of the measured height while it is showing — a new one (another
     // length, another locale) has to be measured again.
+    layoutManager.invalidateLayout()
+  }
+
+  /**
+   * OpenStory: with hashtag chips on, typed text is centred in its line
+   * (EnrichedLineHeightSpan.centred). The hint gets the same line box, or the first
+   * keystroke would move the line.
+   */
+  private fun applyHintLineSpacing() {
+    val placeholder = placeholderText ?: return
+    val lh = lineHeight
+    hint =
+      if (lh != null && centredLines()) {
+        SpannableString(placeholder).apply {
+          setSpan(
+            EnrichedLineHeightSpan(lh, allowFontScaling, centred = true),
+            0,
+            length,
+            Spannable.SPAN_INCLUSIVE_INCLUSIVE,
+          )
+        }
+      } else {
+        placeholder
+      }
+  }
+
+  private fun centredLines(): Boolean = hashtagChips?.enabled == true
+
+  /** OpenStory: the line spans follow the `hashtagChips` prop. */
+  fun onHashtagChipsEnabledChanged() {
+    applyLineSpacing()
+    applyHintLineSpacing()
     layoutManager.invalidateLayout()
   }
 
@@ -620,6 +655,7 @@ class EnrichedTextInputView :
   fun setLineHeight(height: Float) {
     lineHeight = if (height == 0f) null else height
     applyLineSpacing()
+    applyHintLineSpacing()
     layoutManager.invalidateLayout()
     forceScrollToSelection()
   }
@@ -632,7 +668,7 @@ class EnrichedTextInputView :
 
     val lh = lineHeight ?: return
     spannable.setSpan(
-      EnrichedLineHeightSpan(lh, allowFontScaling),
+      EnrichedLineHeightSpan(lh, allowFontScaling, centredLines()),
       0,
       spannable.length,
       Spannable.SPAN_INCLUSIVE_INCLUSIVE,

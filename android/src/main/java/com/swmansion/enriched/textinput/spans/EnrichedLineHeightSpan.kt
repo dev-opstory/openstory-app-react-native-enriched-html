@@ -11,6 +11,13 @@ import com.swmansion.enriched.common.spans.interfaces.EnrichedHeadingSpan
 class EnrichedLineHeightSpan(
   val lineHeight: Float,
   val allowFontScaling: Boolean,
+  /**
+   * OpenStory: split the extra leading evenly above and below the glyphs, as RN
+   * <Text> and the post detail do, instead of putting all of it above. Hashtag
+   * chip lines centre their text (HashtagChips.LineSpan), so with chips on a
+   * plain line has to as well, or text jumps when a chip forms.
+   */
+  val centred: Boolean = false,
 ) : MetricAffectingSpan(),
   LineHeightSpan {
   override fun updateDrawState(p0: TextPaint?) {
@@ -45,7 +52,13 @@ class EnrichedLineHeightSpan(
     if (lineHeightPx <= currentHeight) return
 
     val extra = (lineHeightPx - currentHeight).toInt()
-    fm.ascent -= extra
+    if (centred) {
+      fm.ascent -= extra / 2
+      fm.descent += extra - extra / 2
+      fm.bottom = maxOf(fm.bottom, fm.descent)
+    } else {
+      fm.ascent -= extra
+    }
     fm.top = minOf(fm.top, fm.ascent)
   }
 }
