@@ -10,8 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
  *
  * Decoration only. The text stays plain `#tag`, so the HTML the input emits is
  * unchanged. The chip looks like the one the app's post detail draws: a pill
- * behind the token, the tag in a 14pt medium font, its line 30pt tall with the
- * text centred. Font, paragraph style and baseline offset are swapped on the
+ * behind the token, the tag in a 14pt medium font, and a 30pt line with its
+ * pill centred. Font, paragraph style and baseline offset are swapped on the
  * token's characters with the originals saved under marker keys, the colour
  * is painted at draw time from a marker the parser ignores, and `NSKern` on the
  * characters either side makes room for the padding. That kern carries
