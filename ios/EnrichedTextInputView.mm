@@ -871,6 +871,12 @@ Class<RCTComponentViewProtocol> EnrichedTextInputViewCls(void) {
       [HashtagChipUtils clearInInput:self];
       [self tryUpdatingHeight];
     }
+    // The delegate changes where every line's text sits, not only chip lines.
+    [textView.layoutManager
+        invalidateLayoutForCharacterRange:NSMakeRange(
+                                              0, textView.textStorage.length)
+                     actualCharacterRange:NULL];
+    [self refreshPlaceholderLabelStyles];
   }
 
   // isOnChangeHtmlSet
@@ -936,6 +942,18 @@ Class<RCTComponentViewProtocol> EnrichedTextInputViewCls(void) {
   }
   placeholderPStyle.alignment = activeAlignment;
   newAttrs[NSParagraphStyleAttributeName] = placeholderPStyle;
+
+  // OpenStory: with hashtag chips on, typed text is centred in its line
+  // (HashtagChipLayoutDelegate). Raise the placeholder by the same half of the
+  // extra leading, or the first keystroke would move the line up.
+  [newAttrs removeObjectForKey:NSBaselineOffsetAttributeName];
+  UIFont *placeholderFont = newAttrs[NSFontAttributeName];
+  if (hashtagChipsEnabled && placeholderFont != nil &&
+      placeholderPStyle.minimumLineHeight > placeholderFont.lineHeight) {
+    newAttrs[NSBaselineOffsetAttributeName] =
+        @((placeholderPStyle.minimumLineHeight - placeholderFont.lineHeight) /
+          2.0);
+  }
 
   NSAttributedString *newAttrStr =
       [[NSAttributedString alloc] initWithString:_placeholderLabel.text

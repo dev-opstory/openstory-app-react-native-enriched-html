@@ -54,27 +54,38 @@ static UIColor *ChipTextColor(void) {
                 forGlyphRange:(NSRange)glyphRange {
   EnrichedTextInputView *input = self.input;
   NSTextStorage *storage = layoutManager.textStorage;
-  if (input == nil || !input->hashtagChipsEnabled || glyphRange.length == 0) {
+  if (input == nil || !input->hashtagChipsEnabled) {
     return NO;
   }
-  NSRange chars = [layoutManager characterRangeForGlyphRange:glyphRange
-                                            actualGlyphRange:NULL];
-  if (![HashtagChipUtils hasChipIn:storage range:chars]) {
-    return NO;
+  NSRange chars = glyphRange.length > 0
+                      ? [layoutManager characterRangeForGlyphRange:glyphRange
+                                                  actualGlyphRange:NULL]
+                      : NSMakeRange(NSNotFound, 0);
+  BOOL hasChip = chars.length > 0 && [HashtagChipUtils hasChipIn:storage
+                                                           range:chars];
+
+  // Only a line that holds a chip is 30pt, as on web.
+  if (hasChip) {
+    CGFloat chipLine = [HashtagChipUtils chipLineHeightIn:input];
+    if (chipLine > lineFragmentRect->size.height) {
+      lineFragmentRect->size.height = chipLine;
+      lineFragmentUsedRect->size.height =
+          MAX(lineFragmentUsedRect->size.height, chipLine);
+    }
   }
 
-  // Only a line that holds a chip is 30pt, as on web. Keep the body baseline
-  // centered in that line box, matching the detail screen.
-  CGFloat chipLine = [HashtagChipUtils chipLineHeightIn:input];
-  if (chipLine > lineFragmentRect->size.height) {
-    lineFragmentRect->size.height = chipLine;
-    lineFragmentUsedRect->size.height =
-        MAX(lineFragmentUsedRect->size.height, chipLine);
-    UIFont *body = [input->config primaryFont];
-    CGFloat glyphBox = body != nil ? body.ascender - body.descender : 0;
-    if (glyphBox > 0) {
-      *baselineOffset = (chipLine - glyphBox) / 2 + body.ascender;
-    }
+  // With only minimumLineHeight set, TextKit puts a line's extra leading above
+  // the glyphs. Centre every line, chip or not, as RN <Text> and the post
+  // detail do, so chip lines and plain lines agree with each other and with it.
+  [self centreBaseline:baselineOffset
+              lineRect:*lineFragmentRect
+              usedRect:*lineFragmentUsedRect
+                 chars:chars
+               storage:storage
+                 input:input];
+
+  if (!hasChip) {
+    return YES;
   }
 
   NSUInteger index = chars.location;
@@ -88,6 +99,52 @@ static UIColor *ChipTextColor(void) {
     lineFragmentUsedRect->origin.x += kPadding;
   }
   return YES;
+}
+
+/**
+ * Centres the glyph box of the line's body fonts in the used rect, as RN's
+ * RCTApplyBaselineOffset does. Chip text is left out: it is smaller and rides
+ * the body's baseline. A line with no body text uses the primary font.
+ */
+- (void)centreBaseline:(inout CGFloat *)baselineOffset
+              lineRect:(CGRect)lineRect
+              usedRect:(CGRect)usedRect
+                 chars:(NSRange)chars
+               storage:(NSTextStorage *)storage
+                 input:(EnrichedTextInputView *)input {
+  __block CGFloat ascender = 0;
+  __block CGFloat descender = 0;
+  if (chars.length > 0 && NSMaxRange(chars) <= storage.length) {
+    [storage enumerateAttributesInRange:chars
+                                options:0
+                             usingBlock:^(NSDictionary *attrs, NSRange range,
+                                          BOOL *stop) {
+                               if (attrs[HashtagChipTextAttributeName] != nil) {
+                                 return;
+                               }
+                               UIFont *font = attrs[NSFontAttributeName];
+                               if (font == nil) {
+                                 return;
+                               }
+                               ascender = MAX(ascender, font.ascender);
+                               descender = MIN(descender, font.descender);
+                             }];
+  }
+  if (ascender <= 0) {
+    UIFont *body = [input->config primaryFont];
+    if (body == nil) {
+      return;
+    }
+    ascender = body.ascender;
+    descender = body.descender;
+  }
+  CGFloat glyphBox = ascender - descender;
+  if (glyphBox <= 0 || usedRect.size.height <= glyphBox) {
+    return;
+  }
+  // The used rect can start below the line rect (paragraphSpacingBefore).
+  CGFloat top = CGRectGetMinY(usedRect) - CGRectGetMinY(lineRect);
+  *baselineOffset = top + (usedRect.size.height - glyphBox) / 2 + ascender;
 }
 
 @end

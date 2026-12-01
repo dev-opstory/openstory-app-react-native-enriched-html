@@ -545,10 +545,14 @@ static void const *kInputKey = &kInputKey;
 // When minimumLineHeight expands the line box, extra space is added at the top
 // and text stays at the bottom. This strips that padding so markers align with
 // the text, not the full line box.
+// OpenStory: with hashtag chips on, HashtagChipLayoutDelegate centres the text
+// in every line instead, so the padding is split evenly above and below.
 - (CGRect)getTextAlignedUsedRect:(CGRect)usedRect font:(UIFont *)font {
   if (font && usedRect.size.height > font.lineHeight) {
     CGFloat extraSpace = usedRect.size.height - font.lineHeight;
-    usedRect.origin.y += extraSpace;
+    BOOL centred =
+        [(id)self.delegate isKindOfClass:[HashtagChipLayoutDelegate class]];
+    usedRect.origin.y += centred ? extraSpace / 2 : extraSpace;
     usedRect.size.height = font.lineHeight;
   }
   return usedRect;
