@@ -56,8 +56,11 @@ class EnrichedTextInputViewManager :
     props: ReactStylesDiffMap?,
     stateWrapper: StateWrapper?,
   ): Any? {
+    val attaching = view.stateWrapper == null && stateWrapper != null
     view.stateWrapper = stateWrapper
-    return super.updateState(view, props, stateWrapper)
+    val result = super.updateState(view, props, stateWrapper)
+    if (attaching) view.layoutManager.flushPendingHeightUpdate()
+    return result
   }
 
   override fun getExportedCustomDirectEventTypeConstants(): MutableMap<String, Any> {
