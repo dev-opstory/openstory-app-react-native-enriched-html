@@ -1,7 +1,6 @@
 package com.swmansion.enriched.common.parser
 
 import com.swmansion.enriched.common.spans.EnrichedAlignmentSpan
-import com.swmansion.enriched.common.spans.EnrichedIndentSpan
 import com.swmansion.enriched.common.spans.EnrichedBlockQuoteSpan
 import com.swmansion.enriched.common.spans.EnrichedBoldSpan
 import com.swmansion.enriched.common.spans.EnrichedCheckboxListSpan
@@ -14,6 +13,7 @@ import com.swmansion.enriched.common.spans.EnrichedH4Span
 import com.swmansion.enriched.common.spans.EnrichedH5Span
 import com.swmansion.enriched.common.spans.EnrichedH6Span
 import com.swmansion.enriched.common.spans.EnrichedImageSpan
+import com.swmansion.enriched.common.spans.EnrichedIndentSpan
 import com.swmansion.enriched.common.spans.EnrichedInlineCodeSpan
 import com.swmansion.enriched.common.spans.EnrichedItalicSpan
 import com.swmansion.enriched.common.spans.EnrichedLinkSpan

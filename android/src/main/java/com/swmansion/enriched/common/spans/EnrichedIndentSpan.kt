@@ -69,12 +69,14 @@ open class EnrichedIndentSpan(
         paint.strokeWidth = strokeWidth
         canvas.drawCircle(centerX, centerY, (size - strokeWidth) / 2, paint)
       }
+
       3 -> {
         // a touch smaller than the disc so both read as the same weight
         val half = size * 0.4f
         paint.style = Paint.Style.FILL
         canvas.drawRect(centerX - half, centerY - half, centerX + half, centerY + half, paint)
       }
+
       else -> {
         paint.style = Paint.Style.FILL
         canvas.drawCircle(centerX, centerY, size / 2, paint)

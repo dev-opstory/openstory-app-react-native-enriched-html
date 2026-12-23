@@ -15,8 +15,8 @@ import com.swmansion.enriched.text.spans.EnrichedTextH3Span
 import com.swmansion.enriched.text.spans.EnrichedTextH4Span
 import com.swmansion.enriched.text.spans.EnrichedTextH5Span
 import com.swmansion.enriched.text.spans.EnrichedTextH6Span
-import com.swmansion.enriched.text.spans.EnrichedTextIndentSpan
 import com.swmansion.enriched.text.spans.EnrichedTextImageSpan
+import com.swmansion.enriched.text.spans.EnrichedTextIndentSpan
 import com.swmansion.enriched.text.spans.EnrichedTextInlineCodeSpan
 import com.swmansion.enriched.text.spans.EnrichedTextItalicSpan
 import com.swmansion.enriched.text.spans.EnrichedTextLinkSpan
