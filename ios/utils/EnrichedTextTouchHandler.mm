@@ -1,15 +1,20 @@
 #import "EnrichedTextTouchHandler.h"
 #import "ColorExtension.h"
 #import "EnrichedTextView.h"
+#import "HashtagChipUtils.h"
 #import "LinkData.h"
 #import "MentionParams.h"
 #import "MentionStyleProps.h"
 #import "StyleBase.h"
 
+/** UITextView's own long-press threshold for starting a selection. */
+static const NSTimeInterval kLongPressDuration = 0.5;
+
 @implementation EnrichedTextTouchHandler {
   NSRange _activeRange;
   NSString *_activeAttrKey;
   id _activeValue;
+  NSTimeInterval _touchBeganAt;
 }
 
 - (instancetype)initWithView:(EnrichedTextView *)view {
@@ -20,6 +25,7 @@
 }
 
 - (void)handleTouchBeganAtPoint:(CGPoint)point {
+  _touchBeganAt = NSProcessInfo.processInfo.systemUptime;
   NSUInteger charIndex = [self characterIndexAtPoint:point];
   NSRange range;
   NSString *key;
@@ -38,7 +44,11 @@
   }
 
   NSUInteger charIndex = [self characterIndexAtPoint:point];
-  if (NSLocationInRange(charIndex, _activeRange)) {
+  // On selectable text a long press starts a selection; it is not a link tap.
+  BOOL isSelecting = self.view.textView.selectable &&
+                     NSProcessInfo.processInfo.systemUptime - _touchBeganAt >=
+                         kLongPressDuration;
+  if (!isSelecting && NSLocationInRange(charIndex, _activeRange)) {
     [self dispatchEvent];
   }
 
@@ -61,6 +71,14 @@
   CGPoint locationInContainer =
       CGPointMake(point.x - textOffset.x, point.y - textOffset.y);
 
+  // A chip is tappable over its whole pill, padding included.
+  NSUInteger chipIndex =
+      [HashtagChipUtils chipCharacterIndexAtPoint:locationInContainer
+                                           inHost:self.view];
+  if (chipIndex != NSNotFound) {
+    return chipIndex;
+  }
+
   NSUInteger glyphIndex = [lm glyphIndexForPoint:locationInContainer
                                  inTextContainer:tc];
   CGRect glyphRect = [lm boundingRectForGlyphRange:NSMakeRange(glyphIndex, 1)
@@ -81,9 +99,12 @@
   NSArray *keys =
       @[ @"EnrichedManualLink", @"EnrichedAutomaticLink", @"EnrichedMention" ];
   for (NSString *k in keys) {
-    id val = [self.view.textView.textStorage attribute:k
-                                               atIndex:idx
-                                        effectiveRange:range];
+    id val = [self.view.textView.textStorage
+                    attribute:k
+                      atIndex:idx
+        longestEffectiveRange:range
+                      inRange:NSMakeRange(
+                                  0, self.view.textView.textStorage.length)];
     if (val) {
       *key = k;
       return val;
@@ -93,6 +114,12 @@
 }
 
 - (void)updateVisualsPressed:(BOOL)pressed {
+  if (_activeValue != nil && _activeRange.length > 0 &&
+      [HashtagChipUtils hasChipIn:self.view.textView.textStorage
+                            range:_activeRange]) {
+    [HashtagChipUtils setPressed:pressed range:_activeRange inHost:self.view];
+    return;
+  }
   if (pressed) {
     UIColor *color = nil;
     UIColor *bgColor = nil;

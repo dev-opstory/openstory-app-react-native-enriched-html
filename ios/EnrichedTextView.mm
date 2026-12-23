@@ -31,9 +31,13 @@ using namespace facebook::react;
   EnrichedTextTouchHandler *_touchHandler;
   TextHtmlParser *_textParser;
   NSString *_content;
+  // OpenStory: the layout manager holds its delegate weakly.
+  HashtagChipLayoutDelegate *_hashtagChipLayoutDelegate;
 }
 
 @synthesize blockEmitting = _blockEmitting;
+@synthesize hashtagChipsEnabled = _hashtagChipsEnabled;
+@synthesize hashtagChips = _hashtagChips;
 
 // MARK: - Component utils
 
@@ -71,6 +75,7 @@ Class<RCTComponentViewProtocol> EnrichedTextViewCls(void) {
   _touchHandler = [[EnrichedTextTouchHandler alloc] initWithView:self];
   tv.touchHandler = _touchHandler;
   tv.host = self;
+  tv.delegate = self;
   textView = tv;
 
   textView.backgroundColor = UIColor.clearColor;
@@ -631,11 +636,34 @@ Class<RCTComponentViewProtocol> EnrichedTextViewCls(void) {
   if (_content.length == 0) {
     [textView.textStorage
         setAttributedString:[[NSAttributedString alloc] initWithString:@""]];
+    [self refreshHashtagChips];
     return;
   }
   [_textParser replaceWholeFromHtml:_content];
-  [self applyBaselineOffset];
+  [self refreshHashtagChips];
+  // The chip delegate centres every line itself.
+  if (!_hashtagChipsEnabled) {
+    [self applyBaselineOffset];
+  }
   [self layoutAttachments];
+}
+
+/** OpenStory: draws the app's `#` chip mentions as pills (HashtagChipUtils). */
+- (void)refreshHashtagChips {
+  [HashtagChipUtils applyMentionChipsInHost:self];
+  if (_hashtagChipsEnabled && _hashtagChipLayoutDelegate == nil) {
+    _hashtagChipLayoutDelegate = [HashtagChipLayoutDelegate new];
+    _hashtagChipLayoutDelegate.input = self;
+  }
+  id<NSLayoutManagerDelegate> delegate =
+      _hashtagChipsEnabled ? _hashtagChipLayoutDelegate : nil;
+  if (textView.layoutManager.delegate != delegate) {
+    textView.layoutManager.delegate = delegate;
+    [textView.layoutManager
+        invalidateLayoutForCharacterRange:NSMakeRange(
+                                              0, textView.textStorage.length)
+                     actualCharacterRange:NULL];
+  }
 }
 
 // With only minimumLineHeight set, TextKit puts all of a line's extra leading
@@ -724,6 +752,8 @@ Class<RCTComponentViewProtocol> EnrichedTextViewCls(void) {
   NSTextStorage *measurementStorage =
       [[NSTextStorage alloc] initWithAttributedString:currentStr];
   NSLayoutManager *measurementLayoutManager = [[NSLayoutManager alloc] init];
+  // Lines holding a hashtag chip are taller; measure what is drawn.
+  measurementLayoutManager.delegate = textView.layoutManager.delegate;
   NSTextContainer *measurementContainer =
       [[NSTextContainer alloc] initWithSize:CGSizeMake(maxWidth, CGFLOAT_MAX)];
   measurementContainer.lineFragmentPadding = 0;
@@ -838,6 +868,21 @@ Class<RCTComponentViewProtocol> EnrichedTextViewCls(void) {
             mention.indicator ? [mention.indicator toCppString] : std::string{},
         .attributes = attrsObj,
     });
+  }
+}
+
+// MARK: - UITextViewDelegate
+
+// OpenStory: a hashtag chip is selected whole, as on Android. Word selection
+// leaves the `#` out, and the copied hashtag would lose it.
+- (void)textViewDidChangeSelection:(UITextView *)changedTextView {
+  NSRange selected = changedTextView.selectedRange;
+  if (!self.hashtagChipsEnabled || selected.length == 0) {
+    return;
+  }
+  NSRange covering = [HashtagChipUtils rangeCoveringChips:selected inHost:self];
+  if (!NSEqualRanges(covering, selected)) {
+    changedTextView.selectedRange = covering;
   }
 }
 

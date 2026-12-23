@@ -122,8 +122,8 @@ static void const *kInputKey = &kInputKey;
   [self drawLists:host origin:origin visibleCharRange:visibleCharRange];
   [self drawIndentBullets:host origin:origin visibleCharRange:visibleCharRange];
   [self drawCodeBlocks:host origin:origin visibleCharRange:visibleCharRange];
-  if ([(id)host isKindOfClass:[EnrichedTextInputView class]]) {
-    [HashtagChipUtils drawChipsInInput:(EnrichedTextInputView *)host
+  if ([(id)host conformsToProtocol:@protocol(HashtagChipHost)]) {
+    [HashtagChipUtils drawChipsInInput:(id<HashtagChipHost>)host
                          layoutManager:self
                                 origin:origin
                       visibleCharRange:visibleCharRange];

@@ -1,5 +1,5 @@
 #import "HashtagChipUtils.h"
-#import "EnrichedTextInputView.h"
+#import "MentionParams.h"
 #import "StyleHeaders.h"
 
 NSAttributedStringKey const HashtagChipKernAttributeName =
@@ -30,11 +30,19 @@ static const NSUInteger kMaxTagLength = 100;
 static NSString *const kRangeKey = @"range";
 static NSString *const kTextBeforeKey = @"textBefore";
 static NSString *const kTextAfterKey = @"textAfter";
+/** Set on a chip's characters while it is pressed. */
+static NSAttributedStringKey const kPressedKey = @"EnrichedHashtagChipPressed";
 
 static UIColor *ChipBackgroundColor(void) {
   return [UIColor colorWithRed:0xE3 / 255.0
                          green:0xE6 / 255.0
                           blue:0xF0 / 255.0
+                         alpha:1];
+}
+static UIColor *ChipPressedColor(void) {
+  return [UIColor colorWithRed:0xCC / 255.0
+                         green:0xD1 / 255.0
+                          blue:0xE1 / 255.0
                          alpha:1];
 }
 static UIColor *ChipTextColor(void) {
@@ -52,9 +60,9 @@ static UIColor *ChipTextColor(void) {
                baselineOffset:(inout CGFloat *)baselineOffset
               inTextContainer:(NSTextContainer *)textContainer
                 forGlyphRange:(NSRange)glyphRange {
-  EnrichedTextInputView *input = self.input;
+  id<HashtagChipHost> input = self.input;
   NSTextStorage *storage = layoutManager.textStorage;
-  if (input == nil || !input->hashtagChipsEnabled) {
+  if (input == nil || !input.hashtagChipsEnabled) {
     return NO;
   }
   NSRange chars = glyphRange.length > 0
@@ -111,7 +119,7 @@ static UIColor *ChipTextColor(void) {
               usedRect:(CGRect)usedRect
                  chars:(NSRange)chars
                storage:(NSTextStorage *)storage
-                 input:(EnrichedTextInputView *)input {
+                 input:(id<HashtagChipHost>)input {
   __block CGFloat ascender = 0;
   __block CGFloat descender = 0;
   if (chars.length > 0 && NSMaxRange(chars) <= storage.length) {
@@ -131,7 +139,7 @@ static UIColor *ChipTextColor(void) {
                              }];
   }
   if (ascender <= 0) {
-    UIFont *body = [input->config primaryFont];
+    UIFont *body = [input.config primaryFont];
     if (body == nil) {
       return;
     }
@@ -155,8 +163,8 @@ static UIColor *ChipTextColor(void) {
   return ChipTextColor();
 }
 
-+ (CGFloat)chipLineHeightIn:(EnrichedTextInputView *)input {
-  EnrichedConfig *config = input->config;
++ (CGFloat)chipLineHeightIn:(id<HashtagChipHost>)input {
+  EnrichedConfig *config = input.config;
   CGFloat primary = [config primaryLineHeight];
   CGFloat scaled = [config scaledPrimaryLineHeight];
   return kChipLineHeight * (primary > 0 ? scaled / primary : 1);
@@ -183,8 +191,8 @@ static UIColor *ChipTextColor(void) {
 
 + (CGFloat)extraHeightFor:(NSAttributedString *)text
                     width:(CGFloat)width
-                    input:(EnrichedTextInputView *)input {
-  if (!input->hashtagChipsEnabled || input->hashtagChips.count == 0) {
+                    input:(id<HashtagChipHost>)input {
+  if (!input.hashtagChipsEnabled || input.hashtagChips.count == 0) {
     return 0;
   }
   // Lays the text out as `boundingRectWithSize:` does (no delegate) and adds
@@ -254,8 +262,8 @@ static UIColor *ChipTextColor(void) {
   return found.location != NSNotFound;
 }
 
-+ (NSArray<NSDictionary *> *)findChipsInInput:(EnrichedTextInputView *)input {
-  UITextView *textView = input->textView;
++ (NSArray<NSDictionary *> *)findChipsInInput:(id<HashtagChipHost>)input {
+  UITextView *textView = input.textView;
   NSString *text = textView.textStorage.string;
   if (text.length == 0) {
     return @[];
@@ -264,7 +272,7 @@ static UIColor *ChipTextColor(void) {
   BOOL isTyping =
       textView.isFirstResponder && textView.selectedRange.length == 0;
   NSUInteger caret = textView.selectedRange.location;
-  LinkStyle *linkStyle = (LinkStyle *)input->stylesDict[@([LinkStyle getType])];
+  LinkStyle *linkStyle = (LinkStyle *)input.stylesDict[@([LinkStyle getType])];
 
   NSMutableArray<NSValue *> *tokens = [NSMutableArray array];
   for (NSTextCheckingResult *match in
@@ -287,6 +295,30 @@ static UIColor *ChipTextColor(void) {
     [tokens addObject:[NSValue valueWithRange:token]];
   }
 
+  return [self chipsForTokens:tokens inText:text];
+}
+
+/** The viewer's tokens, marked by the app as `#` mentions carrying `chip`. */
++ (NSArray<NSValue *> *)mentionTokensIn:(NSTextStorage *)storage {
+  NSMutableArray<NSValue *> *tokens = [NSMutableArray array];
+  [storage enumerateAttribute:@"EnrichedMention"
+                      inRange:NSMakeRange(0, storage.length)
+                      options:0
+                   usingBlock:^(id value, NSRange range, BOOL *stop) {
+                     if (![value isKindOfClass:[MentionParams class]]) {
+                       return;
+                     }
+                     MentionParams *mention = (MentionParams *)value;
+                     if ([mention.indicator isEqualToString:@"#"] &&
+                         [mention.attributes containsString:@"\"chip\""]) {
+                       [tokens addObject:[NSValue valueWithRange:range]];
+                     }
+                   }];
+  return tokens;
+}
+
++ (NSArray<NSDictionary *> *)chipsForTokens:(NSArray<NSValue *> *)tokens
+                                     inText:(NSString *)text {
   // Which sides have plain text on the same line, as the detail decides its
   // 4pt text gap: a neighbouring chip or the line's edge does not count.
   NSMutableArray<NSDictionary *> *chips = [NSMutableArray array];
@@ -485,7 +517,7 @@ static UIColor *ChipTextColor(void) {
  */
 + (void)applyChipLineIn:(NSTextStorage *)storage
               paragraph:(NSRange)paragraph
-                  input:(EnrichedTextInputView *)input {
+                  input:(id<HashtagChipHost>)input {
   [self save:NSParagraphStyleAttributeName
         under:kOriginalParagraphStyleKey
       inRange:paragraph
@@ -516,18 +548,36 @@ static UIColor *ChipTextColor(void) {
   }
 }
 
-+ (void)refreshInInput:(EnrichedTextInputView *)input {
-  if (!input->hashtagChipsEnabled) {
++ (void)refreshInInput:(id<HashtagChipHost>)input {
+  if (!input.hashtagChipsEnabled) {
     return;
   }
-  UITextView *textView = input->textView;
+  UITextView *textView = input.textView;
   // Restyling marked text ends the composition (Korean, Japanese). The chip
   // that composition may create is picked up once it commits.
   if (textView.markedTextRange != nullptr) {
     return;
   }
 
-  NSArray<NSDictionary *> *chips = [self findChipsInInput:input];
+  [self applyChips:[self findChipsInInput:input] inHost:input];
+  [self cleanTypingAttributes:textView];
+}
+
++ (void)applyMentionChipsInHost:(id<HashtagChipHost>)host {
+  NSTextStorage *storage = host.textView.textStorage;
+  NSArray<NSDictionary *> *chips =
+      [self chipsForTokens:[self mentionTokensIn:storage]
+                    inText:storage.string];
+  host.hashtagChipsEnabled = chips.count > 0;
+  host.hashtagChips = @[];
+  if (chips.count > 0) {
+    [self applyChips:chips inHost:host];
+  }
+}
+
++ (void)applyChips:(NSArray<NSDictionary *> *)chips
+            inHost:(id<HashtagChipHost>)input {
+  UITextView *textView = input.textView;
   NSTextStorage *storage = textView.textStorage;
   NSString *text = storage.string;
   NSCharacterSet *newlines = [NSCharacterSet newlineCharacterSet];
@@ -567,83 +617,145 @@ static UIColor *ChipTextColor(void) {
     [self applyChipLineIn:storage paragraph:paragraph.rangeValue input:input];
   }
   [storage endEditing];
-  [self cleanTypingAttributes:textView];
 
-  input->hashtagChips = chips;
+  input.hashtagChips = chips;
   [textView.layoutManager
       invalidateDisplayForCharacterRange:NSMakeRange(0, text.length)];
 }
 
-+ (void)clearInInput:(EnrichedTextInputView *)input {
-  UITextView *textView = input->textView;
++ (void)clearInInput:(id<HashtagChipHost>)input {
+  UITextView *textView = input.textView;
   NSTextStorage *storage = textView.textStorage;
   [storage beginEditing];
   [self removeAllChipAttributesIn:storage];
   [storage endEditing];
   [self cleanTypingAttributes:textView];
-  input->hashtagChips = @[];
+  input.hashtagChips = @[];
+}
+
+#pragma mark - Pressing
+
++ (NSUInteger)chipCharacterIndexAtPoint:(CGPoint)point
+                                 inHost:(id<HashtagChipHost>)host {
+  NSLayoutManager *layoutManager = host.textView.layoutManager;
+  for (NSDictionary *chip in host.hashtagChips) {
+    __block BOOL hit = NO;
+    [self enumeratePillsOf:chip
+             layoutManager:layoutManager
+                usingBlock:^(CGRect pill) {
+                  hit = hit || CGRectContainsPoint(pill, point);
+                }];
+    if (hit) {
+      return [(NSValue *)chip[kRangeKey] rangeValue].location;
+    }
+  }
+  return NSNotFound;
+}
+
++ (NSRange)rangeCoveringChips:(NSRange)range inHost:(id<HashtagChipHost>)host {
+  NSRange covering = range;
+  for (NSDictionary *chip in host.hashtagChips) {
+    NSRange chipRange = [(NSValue *)chip[kRangeKey] rangeValue];
+    if (NSIntersectionRange(range, chipRange).length > 0) {
+      covering = NSUnionRange(covering, chipRange);
+    }
+  }
+  return covering;
+}
+
++ (void)setPressed:(BOOL)pressed
+             range:(NSRange)range
+            inHost:(id<HashtagChipHost>)host {
+  NSTextStorage *storage = host.textView.textStorage;
+  if (NSMaxRange(range) > storage.length) {
+    return;
+  }
+  if (pressed) {
+    [storage addAttribute:kPressedKey value:@(YES) range:range];
+  } else {
+    [storage removeAttribute:kPressedKey range:range];
+  }
+  [host.textView.layoutManager invalidateDisplayForCharacterRange:range];
 }
 
 #pragma mark - Drawing
 
-+ (void)drawChipsInInput:(EnrichedTextInputView *)input
+/** The pill of a chip, one piece per line it covers, in container coordinates.
+ */
++ (void)enumeratePillsOf:(NSDictionary *)chip
+           layoutManager:(NSLayoutManager *)layoutManager
+              usingBlock:(void (^)(CGRect pill))block {
+  NSRange token = [(NSValue *)chip[kRangeKey] rangeValue];
+  if (NSMaxRange(token) > layoutManager.textStorage.length) {
+    return;
+  }
+  BOOL textAfter = [chip[kTextAfterKey] boolValue];
+  NSRange glyphs = [layoutManager glyphRangeForCharacterRange:token
+                                         actualCharacterRange:NULL];
+  // A token too long for one line wraps, so a chip can have several pieces.
+  [layoutManager
+      enumerateLineFragmentsForGlyphRange:glyphs
+                               usingBlock:^(CGRect rect, CGRect usedRect,
+                                            NSTextContainer *container,
+                                            NSRange lineGlyphs, BOOL *stop) {
+                                 NSRange part =
+                                     NSIntersectionRange(lineGlyphs, glyphs);
+                                 if (part.length == 0) {
+                                   return;
+                                 }
+                                 BOOL isFirst =
+                                     part.location == glyphs.location;
+                                 BOOL isLast =
+                                     NSMaxRange(part) == NSMaxRange(glyphs);
+                                 // The bounds include the kern on the token's
+                                 // last character: right padding and gap.
+                                 CGRect bounds = [layoutManager
+                                     boundingRectForGlyphRange:part
+                                               inTextContainer:container];
+                                 CGFloat left = CGRectGetMinX(bounds) -
+                                                (isFirst ? kPadding : 0);
+                                 CGFloat right =
+                                     CGRectGetMaxX(bounds) -
+                                     (isLast && textAfter ? kTextGap : 0);
+                                 // Centred in its 30pt line like the text,
+                                 // nudged down so the smaller chip glyphs
+                                 // (sharing the body's baseline) sit centred
+                                 // in it as they do in the detail.
+                                 block(CGRectMake(left,
+                                                  CGRectGetMidY(rect) -
+                                                      kChipHeight / 2 +
+                                                      kPillOffsetY,
+                                                  right - left, kChipHeight));
+                               }];
+}
+
++ (void)drawChipsInInput:(id<HashtagChipHost>)input
            layoutManager:(NSLayoutManager *)layoutManager
                   origin:(CGPoint)origin
         visibleCharRange:(NSRange)visibleCharRange {
-  if (!input->hashtagChipsEnabled || input->hashtagChips.count == 0) {
+  if (!input.hashtagChipsEnabled || input.hashtagChips.count == 0) {
     return;
   }
-  NSUInteger length = input->textView.textStorage.length;
-  [ChipBackgroundColor() setFill];
+  NSTextStorage *storage = input.textView.textStorage;
 
-  for (NSDictionary *chip in input->hashtagChips) {
+  for (NSDictionary *chip in input.hashtagChips) {
     NSRange token = [(NSValue *)chip[kRangeKey] rangeValue];
-    if (NSMaxRange(token) > length ||
+    if (NSMaxRange(token) > storage.length ||
         NSIntersectionRange(token, visibleCharRange).length == 0) {
       continue;
     }
-    BOOL textAfter = [chip[kTextAfterKey] boolValue];
-    NSRange glyphs = [layoutManager glyphRangeForCharacterRange:token
-                                           actualCharacterRange:NULL];
-    // A token too long for one line wraps, so a chip can have several pieces.
-    [layoutManager
-        enumerateLineFragmentsForGlyphRange:glyphs
-                                 usingBlock:^(CGRect rect, CGRect usedRect,
-                                              NSTextContainer *container,
-                                              NSRange lineGlyphs, BOOL *stop) {
-                                   NSRange part =
-                                       NSIntersectionRange(lineGlyphs, glyphs);
-                                   if (part.length == 0) {
-                                     return;
-                                   }
-                                   BOOL isFirst =
-                                       part.location == glyphs.location;
-                                   BOOL isLast =
-                                       NSMaxRange(part) == NSMaxRange(glyphs);
-                                   // The bounds include the kern on the token's
-                                   // last character: right padding and gap.
-                                   CGRect bounds = [layoutManager
-                                       boundingRectForGlyphRange:part
-                                                 inTextContainer:container];
-                                   CGFloat left = CGRectGetMinX(bounds) -
-                                                  (isFirst ? kPadding : 0);
-                                   CGFloat right =
-                                       CGRectGetMaxX(bounds) -
-                                       (isLast && textAfter ? kTextGap : 0);
-                                   // Centred in its 30pt line like the text,
-                                   // nudged down so the smaller chip glyphs
-                                   // (sharing the body's baseline) sit centred
-                                   // in it as they do in the detail.
-                                   CGRect pill = CGRectMake(
-                                       left + origin.x,
-                                       CGRectGetMidY(rect) - kChipHeight / 2 +
-                                           kPillOffsetY + origin.y,
-                                       right - left, kChipHeight);
-                                   [[UIBezierPath
-                                       bezierPathWithRoundedRect:pill
-                                                    cornerRadius:kChipHeight /
-                                                                 2] fill];
-                                 }];
+    BOOL pressed = [storage attribute:kPressedKey
+                              atIndex:token.location
+                       effectiveRange:NULL] != nil;
+    [(pressed ? ChipPressedColor() : ChipBackgroundColor()) setFill];
+    [self enumeratePillsOf:chip
+             layoutManager:layoutManager
+                usingBlock:^(CGRect pill) {
+                  [[UIBezierPath
+                      bezierPathWithRoundedRect:CGRectOffset(pill, origin.x,
+                                                             origin.y)
+                                   cornerRadius:kChipHeight / 2] fill];
+                }];
   }
 }
 

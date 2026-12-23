@@ -174,29 +174,41 @@ object MeasurementStore {
     val rawText = getInitialText(context, fontSize.toInt(), props)
     val lineHeight = getInitialLineHeight(props)
 
+    val fontFamily = props?.getString("fontFamily")
+    val fontStyle = parseFontStyle(props?.getString("fontStyle"))
+    val fontWeight = parseFontWeight(props?.getString("fontWeight"))
+    val typeface = applyStyles(null, fontStyle, fontWeight, fontFamily, context.assets)
+    val hasChips = MentionChips.hasChips(rawText)
+
     // Yoga sizes the box from this measurement, so the line height has to be applied
     // here too — otherwise the box keeps the font's own leading and clips the taller
     // text the view actually renders.
     val text: CharSequence =
-      if (lineHeight > 0f) {
+      if (lineHeight > 0f || hasChips) {
         val spannable = SpannableString(rawText)
-        spannable.setSpan(
-          EnrichedLineHeightSpan(lineHeight, allowFontScalingFromProps(props)),
-          0,
-          spannable.length,
-          Spannable.SPAN_INCLUSIVE_INCLUSIVE,
-        )
+        if (lineHeight > 0f) {
+          spannable.setSpan(
+            EnrichedLineHeightSpan(lineHeight, allowFontScalingFromProps(props), centred = hasChips),
+            0,
+            spannable.length,
+            Spannable.SPAN_INCLUSIVE_INCLUSIVE,
+          )
+        }
+        if (hasChips) {
+          val paint =
+            TextPaint().apply {
+              this.typeface = typeface
+              textSize = fontSize
+            }
+          MentionChips.apply(context, spannable, paint, typeface, allowFontScalingFromProps(props))
+        }
         spannable
       } else {
         rawText
       }
 
-    val fontFamily = props?.getString("fontFamily")
     val numberOfLines = props?.getInt("numberOfLines") ?: 0
     val ellipsizeMode = props?.getString("ellipsizeMode")
-    val fontStyle = parseFontStyle(props?.getString("fontStyle"))
-    val fontWeight = parseFontWeight(props?.getString("fontWeight"))
-    val typeface = applyStyles(null, fontStyle, fontWeight, fontFamily, context.assets)
     val size = measure(width, text, typeface, fontSize, numberOfLines, ellipsizeMode)
 
     return size

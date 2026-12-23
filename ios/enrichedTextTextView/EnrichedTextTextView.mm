@@ -22,6 +22,31 @@
   }
 }
 
+// OpenStory: the room left of a chip's text belongs to the character before it,
+// so a long press on the pill's left end picked the previous word. Anywhere on
+// the pill now lands in the chip. Not while text is selected: a dragged handle
+// asks here too, and with both ends on one position the selection was dropped.
+- (UITextPosition *)closestPositionToPoint:(CGPoint)point {
+  EnrichedTextView *host = self.host;
+  if (host != nullptr && host.hashtagChipsEnabled &&
+      self.selectedRange.length == 0) {
+    UIEdgeInsets inset = self.textContainerInset;
+    NSUInteger chipStart = [HashtagChipUtils
+        chipCharacterIndexAtPoint:CGPointMake(point.x - inset.left,
+                                              point.y - inset.top)
+                           inHost:host];
+    if (chipStart != NSNotFound) {
+      UITextPosition *position =
+          [self positionFromPosition:self.beginningOfDocument
+                              offset:(NSInteger)chipStart + 1];
+      if (position != nil) {
+        return position;
+      }
+    }
+  }
+  return [super closestPositionToPoint:point];
+}
+
 - (void)copy:(id)sender {
   EnrichedTextView *host = self.host;
   if (host == nullptr) {
@@ -36,6 +61,15 @@
 
   NSString *parsedHtml =
       [HtmlParser parseToHtmlFromRange:host.textView.selectedRange host:host];
+  if (host.hashtagChipsEnabled) {
+    // A chip's mention only marks it for drawing. Copied, a hashtag is plain
+    // `#tag` text, or pasting it into an editor would insert a mention.
+    parsedHtml = [parsedHtml
+        stringByReplacingOccurrencesOfString:@"</?mention[^>]*>"
+                                  withString:@""
+                                     options:NSRegularExpressionSearch
+                                       range:NSMakeRange(0, parsedHtml.length)];
+  }
 
   NSMutableAttributedString *attrStr = [[host.textView.textStorage
       attributedSubstringFromRange:host.textView.selectedRange] mutableCopy];

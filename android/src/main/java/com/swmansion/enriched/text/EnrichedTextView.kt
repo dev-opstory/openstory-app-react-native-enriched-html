@@ -3,23 +3,30 @@ package com.swmansion.enriched.text
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.text.LineBreakConfig
 import android.graphics.text.LineBreaker
 import android.os.Build
+import android.text.Selection
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.Log
 import android.util.TypedValue
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import androidx.appcompat.widget.AppCompatTextView
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.common.ReactConstants
 import com.facebook.react.uimanager.ViewDefaults
+import com.facebook.react.views.scroll.ReactHorizontalScrollView
+import com.facebook.react.views.scroll.ReactScrollView
 import com.facebook.react.views.text.ReactTypefaceUtils.applyStyles
 import com.facebook.react.views.text.ReactTypefaceUtils.parseFontStyle
 import com.facebook.react.views.text.ReactTypefaceUtils.parseFontWeight
@@ -33,6 +40,7 @@ import com.swmansion.enriched.text.spans.EnrichedTextImageSpan
 import com.swmansion.enriched.text.spans.interfaces.EnrichedTextClickableSpan
 import com.swmansion.enriched.text.spans.interfaces.EnrichedTextSpan
 import com.swmansion.enriched.textinput.spans.EnrichedLineHeightSpan
+import com.swmansion.enriched.textinput.utils.removeZWS
 import kotlin.math.ceil
 
 class EnrichedTextView : AppCompatTextView {
@@ -99,6 +107,61 @@ class EnrichedTextView : AppCompatTextView {
     setFontSize(EnrichedConstants.TEXT_DEFAULT_FONT_SIZE)
   }
 
+  /**
+   * OpenStory: a selectable TextView that was detached (scrolled out of a list and back)
+   * stops starting selections until the flag is set again. Same workaround as RN's
+   * ReactTextView, which toggles because setting `true` over `true` does nothing.
+   */
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (isTextSelectable) {
+      setTextIsSelectable(false)
+      setTextIsSelectable(true)
+    }
+  }
+
+  /**
+   * OpenStory: selectable text takes focus when touched, and RN's scroll views answer by
+   * scrolling the focused view's top into place, so touching a tall paragraph threw the
+   * page away from the finger. Only a touch skips that; keyboard focus still scrolls.
+   * The flag has no getter, so it goes back to RN's default.
+   */
+  override fun requestFocus(
+    direction: Int,
+    previouslyFocusedRect: Rect?,
+  ): Boolean {
+    if (!isInTouchMode) return super.requestFocus(direction, previouslyFocusedRect)
+    setAncestorsScrollToFocus(false)
+    try {
+      return super.requestFocus(direction, previouslyFocusedRect)
+    } finally {
+      setAncestorsScrollToFocus(true)
+    }
+  }
+
+  private fun setAncestorsScrollToFocus(enabled: Boolean) {
+    var ancestor = parent
+    while (ancestor != null) {
+      when (ancestor) {
+        is ReactScrollView -> ancestor.setScrollsChildToFocus(enabled)
+        is ReactHorizontalScrollView -> ancestor.setScrollsChildToFocus(enabled)
+      }
+      ancestor = ancestor.parent
+    }
+  }
+
+  override fun onDraw(canvas: Canvas) {
+    val spanned = text as? Spanned
+    val textLayout = layout
+    if (spanned != null && textLayout != null) {
+      canvas.save()
+      canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
+      MentionChips.draw(canvas, spanned, textLayout, resources.displayMetrics.density)
+      canvas.restore()
+    }
+    super.onDraw(canvas)
+  }
+
   override fun onTouchEvent(event: MotionEvent): Boolean {
     val spanned = text as? Spanned
     val action = event.action
@@ -131,9 +194,15 @@ class EnrichedTextView : AppCompatTextView {
           }
 
           MotionEvent.ACTION_UP -> {
-            link.onClick(this)
+            // On selectable text a long press starts a selection; it is not a link tap.
+            val isSelecting =
+              isTextSelectable &&
+                (hasSelection() || event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout())
+            if (link.isPressed && !isSelecting) {
+              link.onClick(this)
+              if (!isTextSelectable) performClick()
+            }
             link.isPressed = false
-            performClick()
           }
 
           MotionEvent.ACTION_CANCEL -> {
@@ -142,6 +211,8 @@ class EnrichedTextView : AppCompatTextView {
         }
 
         invalidate()
+        // TextView's own handling is what starts and ends a selection.
+        if (isTextSelectable) super.onTouchEvent(event)
         return true
       } else {
         val allSpans = spanned.getSpans(0, spanned.length, EnrichedTextClickableSpan::class.java)
@@ -157,6 +228,25 @@ class EnrichedTextView : AppCompatTextView {
   override fun performClick(): Boolean {
     super.performClick()
     return true
+  }
+
+  /**
+   * OpenStory: a hashtag chip is selected whole. It is drawn as one span, so a handle
+   * inside it has no real position, and word selection would leave its `#` behind.
+   */
+  override fun onSelectionChanged(
+    selStart: Int,
+    selEnd: Int,
+  ) {
+    super.onSelectionChanged(selStart, selEnd)
+    if (selStart < 0 || selStart == selEnd) return
+    val spannable = text as? Spannable ?: return
+    val start = minOf(selStart, selEnd)
+    val end = maxOf(selStart, selEnd)
+    val whole = MentionChips.expandToChips(spannable, start, end)
+    if (whole.first != start || whole.second != end) {
+      Selection.setSelection(spannable, whole.first, whole.second)
+    }
   }
 
   override fun onTextContextMenuItem(id: Int): Boolean {
@@ -176,11 +266,21 @@ class EnrichedTextView : AppCompatTextView {
 
     if (start < end) {
       val selectedText = spannable.subSequence(start, end) as Spannable
-      val selectedHtml = EnrichedParser.toHtml(selectedText)
+      val html = EnrichedParser.toHtml(selectedText)
+      val hasChips = MentionChips.hasChips(selectedText)
+      val selectedHtml = (if (hasChips) MentionChips.stripFromHtml(html) else html).replace(EnrichedConstants.ZWS_STRING, "")
+      // Still a Spanned when bare: a plain String makes the paste read the HTML instead,
+      // which adds line breaks after the paragraph.
+      val plainText =
+        if (hasChips) SpannableStringBuilder(selectedText.toString()) else SpannableStringBuilder(selectedText)
+      // Zero-width spaces only hold up the layout of aligned and empty lines.
+      plainText.removeZWS(0, plainText.length)
 
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-      val clip = ClipData.newHtmlText(EnrichedConstants.CLIPBOARD_TAG, selectedText, selectedHtml)
+      val clip = ClipData.newHtmlText(EnrichedConstants.CLIPBOARD_TAG, plainText, selectedHtml)
       clipboard.setPrimaryClip(clip)
+      // Closes the selection toolbar, as TextView's own copy does.
+      Selection.setSelection(spannable, end)
     }
   }
 
@@ -193,7 +293,7 @@ class EnrichedTextView : AppCompatTextView {
 
     val parsed = parseText(text, style)
     if (parsed != null) {
-      val spanned = applyLineHeight(parsed)
+      val spanned = applyChips(applyLineHeight(parsed))
       parsedText = spanned
       setText(spanned, BufferType.NORMAL)
       observeAsyncImages()
@@ -201,6 +301,13 @@ class EnrichedTextView : AppCompatTextView {
       parsedText = null
       this.text = applyLineHeight(text)
     }
+  }
+
+  private fun applyChips(text: CharSequence): CharSequence {
+    if (!MentionChips.hasChips(text)) return text
+    val spannable = text as? Spannable ?: SpannableString(text)
+    MentionChips.apply(context, spannable, paint, typeface, allowFontScaling)
+    return spannable
   }
 
   // The read-only view never had a lineHeight of its own, so prose rendered at the
@@ -214,7 +321,8 @@ class EnrichedTextView : AppCompatTextView {
       .getSpans(0, spannable.length, EnrichedLineHeightSpan::class.java)
       .forEach { spannable.removeSpan(it) }
     spannable.setSpan(
-      EnrichedLineHeightSpan(lineHeight, allowFontScaling),
+      // Chip lines centre their text, so the plain lines beside them do too.
+      EnrichedLineHeightSpan(lineHeight, allowFontScaling, centred = MentionChips.hasChips(spannable)),
       0,
       spannable.length,
       Spannable.SPAN_INCLUSIVE_INCLUSIVE,

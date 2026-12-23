@@ -3,6 +3,7 @@
 #import "EnrichedConfig.h"
 #import "EnrichedInputTextView.h"
 #import "EnrichedViewHost.h"
+#import "HashtagChipUtils.h"
 #import "InputAttributesManager.h"
 #import "InputHtmlParser.h"
 #import "LinkData.h"
@@ -16,7 +17,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface EnrichedTextInputView
-    : RCTViewComponentView <EnrichedViewHost, MediaAttachmentDelegate> {
+    : RCTViewComponentView <HashtagChipHost, MediaAttachmentDelegate> {
 @public
   EnrichedInputTextView *textView;
 @public

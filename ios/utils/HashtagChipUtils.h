@@ -1,7 +1,6 @@
 #pragma once
+#import "EnrichedViewHost.h"
 #import <UIKit/UIKit.h>
-
-@class EnrichedTextInputView;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,6 +28,13 @@ extern NSAttributedStringKey const HashtagChipKernAttributeName;
  * `chipTextColor`. */
 extern NSAttributedStringKey const HashtagChipTextAttributeName;
 
+/** A view that can draw hashtag chips: the composer's input and the viewer. */
+@protocol HashtagChipHost <EnrichedViewHost>
+@property(nonatomic) BOOL hashtagChipsEnabled;
+/** The chips on screen, as `HashtagChipUtils` found them. */
+@property(nonatomic, copy) NSArray<NSDictionary *> *hashtagChips;
+@end
+
 /**
  * Moves a line that starts with a chip right by the chip's left padding, so the
  * pill begins at the text's edge with the `#` inside it, as in the post detail.
@@ -36,7 +42,7 @@ extern NSAttributedStringKey const HashtagChipTextAttributeName;
  * has none. Set as the input's layout manager delegate while chips are on.
  */
 @interface HashtagChipLayoutDelegate : NSObject <NSLayoutManagerDelegate>
-@property(nonatomic, weak) EnrichedTextInputView *input;
+@property(nonatomic, weak) id<HashtagChipHost> input;
 @end
 
 @interface HashtagChipUtils : NSObject
@@ -44,7 +50,7 @@ extern NSAttributedStringKey const HashtagChipTextAttributeName;
 + (UIColor *)chipTextColor;
 
 /** Height of a line that holds a chip (30pt, scaled with the font). */
-+ (CGFloat)chipLineHeightIn:(EnrichedTextInputView *)input;
++ (CGFloat)chipLineHeightIn:(id<HashtagChipHost>)input;
 
 /** Whether any chip character lies in `range`. */
 + (BOOL)hasChipIn:(NSAttributedString *)text range:(NSRange)range;
@@ -55,17 +61,38 @@ extern NSAttributedStringKey const HashtagChipTextAttributeName;
  */
 + (CGFloat)extraHeightFor:(NSAttributedString *)text
                     width:(CGFloat)width
-                    input:(EnrichedTextInputView *)input;
+                    input:(id<HashtagChipHost>)input;
 
 /** Recomputes the chips and their spacing. No-op while IME composition is
  * active. */
-+ (void)refreshInInput:(EnrichedTextInputView *)input;
++ (void)refreshInInput:(id<HashtagChipHost>)input;
+
+/**
+ * The viewer's chips. The app decides there which tokens are hashtags (only the
+ * ones the server indexed) and marks them as `<mention indicator="#"
+ * chip="1">`, so a tap reports through `onMentionPress`. Turns
+ * `hashtagChipsEnabled` on when the rendered text holds any.
+ */
++ (void)applyMentionChipsInHost:(id<HashtagChipHost>)host;
+
+/** The index of the chip whose pill holds `point` (container coordinates), or
+ * NSNotFound. */
++ (NSUInteger)chipCharacterIndexAtPoint:(CGPoint)point
+                                 inHost:(id<HashtagChipHost>)host;
+
+/** `range` widened to take in every chip it cuts through. */
++ (NSRange)rangeCoveringChips:(NSRange)range inHost:(id<HashtagChipHost>)host;
+
+/** Draws the chip at `range` pressed, or back to normal. */
++ (void)setPressed:(BOOL)pressed
+             range:(NSRange)range
+            inHost:(id<HashtagChipHost>)host;
 
 /** Removes every chip attribute, for when the prop is switched off. */
-+ (void)clearInInput:(EnrichedTextInputView *)input;
++ (void)clearInInput:(id<HashtagChipHost>)input;
 
 /** Draws the pills that intersect `visibleCharRange`. */
-+ (void)drawChipsInInput:(EnrichedTextInputView *)input
++ (void)drawChipsInInput:(id<HashtagChipHost>)input
            layoutManager:(NSLayoutManager *)layoutManager
                   origin:(CGPoint)origin
         visibleCharRange:(NSRange)visibleCharRange;

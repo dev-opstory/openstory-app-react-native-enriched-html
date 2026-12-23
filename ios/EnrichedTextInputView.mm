@@ -94,6 +94,24 @@ Class<RCTComponentViewProtocol> EnrichedTextInputViewCls(void) {
   return NO;
 }
 
+// MARK: - HashtagChipHost protocol
+
+- (BOOL)hashtagChipsEnabled {
+  return hashtagChipsEnabled;
+}
+
+- (void)setHashtagChipsEnabled:(BOOL)enabled {
+  hashtagChipsEnabled = enabled;
+}
+
+- (NSArray<NSDictionary *> *)hashtagChips {
+  return hashtagChips;
+}
+
+- (void)setHashtagChips:(NSArray<NSDictionary *> *)chips {
+  hashtagChips = [chips copy];
+}
+
 // MARK: - EnrichedViewHost protocol
 
 - (UITextView *)textView {

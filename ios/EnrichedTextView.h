@@ -1,6 +1,7 @@
 #pragma once
 #import "EnrichedConfig.h"
 #import "EnrichedViewHost.h"
+#import "HashtagChipUtils.h"
 #import "MediaAttachment.h"
 #import "MentionParams.h"
 #import <React/RCTViewComponentView.h>
@@ -12,7 +13,8 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface EnrichedTextView
-    : RCTViewComponentView <EnrichedViewHost, MediaAttachmentDelegate> {
+    : RCTViewComponentView <HashtagChipHost, MediaAttachmentDelegate,
+                            UITextViewDelegate> {
 @public
   UITextView *textView;
 @public
