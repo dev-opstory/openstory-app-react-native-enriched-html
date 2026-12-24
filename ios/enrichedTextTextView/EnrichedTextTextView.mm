@@ -4,7 +4,136 @@
 #import "HtmlParser.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-@implementation EnrichedTextTextView
+/** A touch held this long is a long press, which selects text by itself. */
+static const NSTimeInterval kMaxTapDuration = 0.4;
+/** A finger that moved farther than this was scrolling or dragging a handle. */
+static const CGFloat kMaxTapDistance = 10;
+/** Reach of a selection handle around its end of the selection. */
+static const CGFloat kHandleReach = 22;
+
+// OpenStory: UITextView clears a selection only once a tap can no longer become
+// a double tap, which reads as lag. While text is selected, this watches for
+// taps outside it and clears on touch up. It is its own object because
+// UITextView is already the delegate of gestures it adds to itself.
+@interface EnrichedOutsideTapObserver : NSObject <UIGestureRecognizerDelegate>
+- (instancetype)initWithTextView:(UITextView *)textView;
+/** Watches taps in the root view, or stops when it is nil. */
+- (void)observeIn:(UIView *)root;
+@end
+
+@implementation EnrichedOutsideTapObserver {
+  __weak UITextView *_textView;
+  UITapGestureRecognizer *_recognizer;
+  NSTimeInterval _beganAt;
+  CGPoint _start;
+  NSRange _selectionAtStart;
+}
+
+- (instancetype)initWithTextView:(UITextView *)textView {
+  if (self = [super init]) {
+    _textView = textView;
+    _recognizer =
+        [[UITapGestureRecognizer alloc] initWithTarget:self
+                                                action:@selector(handleTap)];
+    _recognizer.cancelsTouchesInView = NO;
+    _recognizer.delaysTouchesEnded = NO;
+    _recognizer.delegate = self;
+  }
+  return self;
+}
+
+- (void)dealloc {
+  [_recognizer.view removeGestureRecognizer:_recognizer];
+}
+
+- (void)observeIn:(UIView *)root {
+  if (_recognizer.view == root) {
+    return;
+  }
+  [_recognizer.view removeGestureRecognizer:_recognizer];
+  [root addGestureRecognizer:_recognizer];
+}
+
+- (void)handleTap {
+  UITextView *textView = _textView;
+  CGPoint end = [_recognizer locationInView:nil];
+  BOOL isTap =
+      NSProcessInfo.processInfo.systemUptime - _beganAt <= kMaxTapDuration &&
+      hypot(end.x - _start.x, end.y - _start.y) <= kMaxTapDistance;
+  // A selection that changed under the finger belongs to this very touch.
+  if (textView == nil || !isTap ||
+      !NSEqualRanges(textView.selectedRange, _selectionAtStart) ||
+      [self isPointOnSelection:[_recognizer locationInView:textView]]) {
+    return;
+  }
+  textView.selectedRange = NSMakeRange(textView.selectedRange.location, 0);
+}
+
+- (BOOL)isPointOnSelection:(CGPoint)point {
+  UITextRange *selection = _textView.selectedTextRange;
+  if (selection == nil) {
+    return NO;
+  }
+  for (UITextSelectionRect *selectionRect in
+       [_textView selectionRectsForRange:selection]) {
+    BOOL isHandle = selectionRect.containsStart || selectionRect.containsEnd;
+    CGFloat reach = isHandle ? kHandleReach : 0;
+    if (CGRectContainsPoint(CGRectInset(selectionRect.rect, -reach, -reach),
+                            point)) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+       shouldReceiveTouch:(UITouch *)touch {
+  _beganAt = NSProcessInfo.processInfo.systemUptime;
+  _start = [touch locationInView:nil];
+  _selectionAtStart = _textView.selectedRange;
+  return YES;
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
+    shouldRecognizeSimultaneouslyWithGestureRecognizer:
+        (UIGestureRecognizer *)other {
+  return YES;
+}
+
+@end
+
+@implementation EnrichedTextTextView {
+  EnrichedOutsideTapObserver *_outsideTapObserver;
+}
+
+- (void)updateOutsideTapObserver {
+  BOOL hasSelection =
+      self.window != nil && self.selectable && self.selectedRange.length > 0;
+  if (hasSelection && _outsideTapObserver == nil) {
+    _outsideTapObserver =
+        [[EnrichedOutsideTapObserver alloc] initWithTextView:self];
+  }
+  [_outsideTapObserver observeIn:hasSelection ? [self touchRootView] : nil];
+}
+
+// The view React Native handles touches on. Any higher (the window), and its
+// touch handler would wait for our recognizer to fail before every press.
+- (UIView *)touchRootView {
+  Class touchHandlerClass = NSClassFromString(@"RCTSurfaceTouchHandler");
+  for (UIView *view = self.superview; view != nil; view = view.superview) {
+    for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
+      if ([recognizer isKindOfClass:touchHandlerClass]) {
+        return view;
+      }
+    }
+  }
+  return nil;
+}
+
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  [self updateOutsideTapObserver];
+}
 
 // A non-scrolling UITextView sizes its container to its own bounds, and TextKit
 // truncates whatever does not fit that height. Yoga hands the view its measured

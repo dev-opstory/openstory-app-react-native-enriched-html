@@ -13,4 +13,8 @@
 @property(nonatomic, weak) EnrichedTextTouchHandler *touchHandler;
 @property(nonatomic, weak) EnrichedTextView *host;
 
+/** Call on every selection change: starts or stops watching for outside taps.
+ */
+- (void)updateOutsideTapObserver;
+
 @end

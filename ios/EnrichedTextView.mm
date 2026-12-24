@@ -876,6 +876,7 @@ Class<RCTComponentViewProtocol> EnrichedTextViewCls(void) {
 // OpenStory: a hashtag chip is selected whole, as on Android. Word selection
 // leaves the `#` out, and the copied hashtag would lose it.
 - (void)textViewDidChangeSelection:(UITextView *)changedTextView {
+  [(EnrichedTextTextView *)changedTextView updateOutsideTapObserver];
   NSRange selected = changedTextView.selectedRange;
   if (!self.hashtagChipsEnabled || selected.length == 0) {
     return;
